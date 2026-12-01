@@ -345,6 +345,142 @@ class PuntajeEscalafonarioCalculator
         ];
     }
 
+    /**
+     * Años (ordenados desc) donde Ciclo I y Ciclo II están ambos cerrados,
+     * es decir, años cuyo "Consolidado Anual" ya se puede calcular.
+     */
+    public static function aniosConsolidablesDisponibles(int $limit = 10): \Illuminate\Support\Collection
+    {
+        $aniosCiclo1 = PeriodoEvaluacion::where('ciclo', 'I')->where('estado', 'cerrado')->pluck('anio');
+        $aniosCiclo2 = PeriodoEvaluacion::where('ciclo', 'II')->where('estado', 'cerrado')->pluck('anio');
+
+        return $aniosCiclo1->intersect($aniosCiclo2)->unique()->sortDesc()->take($limit)->values();
+    }
+
+    /**
+     * Calcula el consolidado de un docente para UN año específico (Ciclo I + II
+     * promediados), solo si ambos ciclos de ese año están cerrados. Devuelve
+     * null cuando el año aún no se puede consolidar (p. ej. un ciclo pendiente).
+     */
+    public static function calcularPorAnio(int $docenteId, int $anio): ?array
+    {
+        if (! self::aniosConsolidablesDisponibles(PHP_INT_MAX)->contains($anio)) {
+            return null;
+        }
+
+        $docente = User::with('institution.categoria', 'institution.tipoNombramiento')->findOrFail($docenteId);
+
+        $categoriaValue = strtolower($docente->institution?->categoria?->value ?? 'pu-i');
+
+        // ── Labor Académica del año (promedio de Ciclo I y Ciclo II) ──────────
+        $evalsAnio = Evaluacion::where('docente_id', $docenteId)
+            ->where('estado', 'completada')
+            ->whereHas('periodo', fn($q) => $q->where('anio', $anio))
+            ->with('periodo')
+            ->get();
+
+        $cantCiclos = $evalsAnio->count();
+        $notaAnual  = $cantCiclos > 0 ? round($evalsAnio->sum('nota_promedio') / $cantCiclos, 2) : 0;
+        $puntajeLaborAca   = round($notaAnual * 0.50, 2);
+        $notaPromedioLabor = $notaAnual;
+
+        if ($cantCiclos > 0) {
+            $ciclosTexto  = $evalsAnio->map(fn($e) => "{$e->periodo->ciclo}: " . number_format($e->nota_promedio, 2))->implode(' | ');
+            $detalleLabor = "Año {$anio} ({$cantCiclos} ciclo" . ($cantCiclos > 1 ? 's' : '') . "): {$ciclosTexto}";
+        } else {
+            $detalleLabor = "Sin evaluaciones completadas en {$anio}";
+        }
+
+        // ── Tiempo de Servicio ────────────────────────────────────────────────
+        $puntajeTiempo = $docente->institution?->puntaje_tiempo_servicio ?? 0;
+
+        // ── Credenciales ──────────────────────────────────────────────────────
+        $puntajeCapacitacion = CredencialCapacitacion::puntajeTotalDocente($docenteId);
+        $puntajeProyeccion   = CredencialProyeccionSocial::puntajeTotalDocente($docenteId);
+        $puntajeEspec        = CredencialEspecializacion::puntajeTotalDocente($docenteId);
+        $puntajeInv          = CredencialInvestigacion::puntajeTotalDocente($docenteId);
+        $puntajeSeguimiento  = CredencialSeguimiento::puntajeTotalDocente($docenteId);
+
+        // ── Topes de la categoría siguiente ───────────────────────────────────
+        $siguienteCategoria = self::siguienteCategoria($categoriaValue);
+        $topes              = $siguienteCategoria
+            ? self::MAXIMOS[$siguienteCategoria]
+            : self::MAXIMOS['pu-iv'];
+
+        $aspectos = [
+            'labor_academica'   => [
+                'label'   => 'Labor Académica',
+                'ganado'  => min((float) $puntajeLaborAca, $topes['labor_academica']),
+                'maximo'  => $topes['labor_academica'],
+                'bruto'   => (float) $puntajeLaborAca,
+                'detalle' => $detalleLabor,
+            ],
+            'tiempo_servicio'   => [
+                'label'   => 'Tiempo de Servicio',
+                'ganado'  => min((float) $puntajeTiempo, $topes['tiempo_servicio']),
+                'maximo'  => $topes['tiempo_servicio'],
+                'bruto'   => (float) $puntajeTiempo,
+                'detalle' => $docente->institution?->fecha_ingreso
+                    ? 'Desde ' . $docente->institution->fecha_ingreso->format('d/m/Y')
+                    : 'Sin fecha de ingreso registrada',
+            ],
+            'capacitacion'      => [
+                'label'   => 'Capacitación Didáctica-Pedagógica',
+                'ganado'  => min($puntajeCapacitacion, $topes['capacitacion']),
+                'maximo'  => $topes['capacitacion'],
+                'bruto'   => $puntajeCapacitacion,
+                'detalle' => 'Últimos 5 años (máx 3 cursos)',
+            ],
+            'proyeccion_social' => [
+                'label'   => 'Proyección Social',
+                'ganado'  => min($puntajeProyeccion, $topes['proyeccion_social']),
+                'maximo'  => $topes['proyeccion_social'],
+                'bruto'   => $puntajeProyeccion,
+                'detalle' => 'Últimos 5 años (máx 3 proyectos)',
+            ],
+            'especializacion'   => [
+                'label'   => 'Especialización',
+                'ganado'  => min($puntajeEspec, $topes['especializacion']),
+                'maximo'  => $topes['especializacion'],
+                'bruto'   => $puntajeEspec,
+                'detalle' => 'Grados siempre válidos; cursos últimos 5 años',
+            ],
+            'investigacion'     => [
+                'label'   => 'Investigación y Publicaciones',
+                'ganado'  => min($puntajeInv, $topes['investigacion']),
+                'maximo'  => $topes['investigacion'],
+                'bruto'   => $puntajeInv,
+                'detalle' => 'Últimos 5 años',
+            ],
+            'seguimiento'       => [
+                'label'   => 'Seguimiento Curricular',
+                'ganado'  => min($puntajeSeguimiento, $topes['seguimiento']),
+                'maximo'  => $topes['seguimiento'],
+                'bruto'   => $puntajeSeguimiento,
+                'detalle' => 'Últimos 5 años (cursos acumulan máx 2 pts)',
+            ],
+        ];
+
+        $totalGanado   = round(array_sum(array_column($aspectos, 'ganado')), 2);
+        $totalMaximo   = $topes['total'];
+        $cumpleAscenso = $siguienteCategoria !== null && $totalGanado >= $totalMaximo;
+
+        return [
+            'docente'             => $docente,
+            'categoria_actual'    => strtoupper($categoriaValue),
+            'siguiente_categoria' => $siguienteCategoria ? strtoupper($siguienteCategoria) : null,
+            'aspectos'            => $aspectos,
+            'total_ganado'        => $totalGanado,
+            'total_maximo'        => $totalMaximo,
+            'porcentaje'          => $totalMaximo > 0 ? round(($totalGanado / $totalMaximo) * 100, 1) : 0,
+            'cumple_ascenso'      => $cumpleAscenso,
+            'puntaje_faltante'    => $cumpleAscenso ? 0 : max(0, $totalMaximo - $totalGanado),
+            'periodo_id'          => null,
+            'anio'                => $anio,
+            'maximos_referencia'  => self::MAXIMOS,
+        ];
+    }
+
     private static function siguienteCategoria(string $actual): ?string
     {
         return match (strtolower($actual)) {

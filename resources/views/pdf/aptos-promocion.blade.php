@@ -40,6 +40,7 @@
     <div class="header">
         <h1>{{ config('app.name') }} — Reporte de Docentes Aptos para Promoción</h1>
         <p>
+            Consolidado: {{ ['total' => 'Total (histórico)', 'anual' => 'Anual ' . $anioSeleccionado, 'ciclo' => $periodo ? 'Ciclo ' . $periodo->ciclo . ' - ' . $periodo->anio : 'Ciclo específico'][$modo] ?? $modo }} ·
             Escuela/Unidad: {{ $escuelaNombre ?? 'Todas' }} ·
             Estado: {{ ['aptos' => 'Aptos', 'no_aptos' => 'No aptos', 'todos' => 'Todos'][$filtroEstado] ?? $filtroEstado }}
         </p>

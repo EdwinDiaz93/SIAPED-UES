@@ -26,6 +26,20 @@ new class extends Component {
     // de domingo a lunes, que solo cubre 2 días).
     private const MAX_HORAS_POR_DIA = 8;
 
+    // No se acreditan atestados finalizados hace más de este número de años
+    // (ej. en 2026 solo se acepta lo finalizado desde 2021 en adelante).
+    private const MAX_ANTIGUEDAD_ANIOS = 5;
+
+    private function fechaMinimaAtestado(): string
+    {
+        return Carbon::now()->subYears(self::MAX_ANTIGUEDAD_ANIOS)->startOfDay()->format('Y-m-d');
+    }
+
+    private function msgAntiguedad(): string
+    {
+        return 'No se pueden registrar atestados finalizados hace más de ' . self::MAX_ANTIGUEDAD_ANIOS . ' años (desde ' . $this->fechaMinimaAtestado() . ').';
+    }
+
     // Nombres legibles de los campos para los mensajes de validación
     // (sin esto, Livewire muestra el nombre crudo de la propiedad, ej. "proy nombre").
     private const ATRIBUTOS = [
@@ -235,7 +249,11 @@ new class extends Component {
             'cap_institucion'  => ['nullable', 'string', 'max:255', 'regex:' . self::REGEX_ALFANUMERICO],
             'cap_horas'        => 'required_if:cap_tipo,curso|nullable|integer|min:1',
             'cap_fecha_inicio' => 'required|date',
-            'cap_fecha_fin'    => 'required|date|after_or_equal:cap_fecha_inicio',
+            'cap_fecha_fin'    => ['required', 'date', 'after_or_equal:cap_fecha_inicio', function ($attribute, $value, $fail) {
+                if ($value < $this->fechaMinimaAtestado()) {
+                    $fail($this->msgAntiguedad());
+                }
+            }],
             'cap_archivo'      => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
             'cap_archivo_desc' => 'nullable|string|max:255',
         ], [
@@ -345,7 +363,11 @@ new class extends Component {
             'proy_cobertura'       => 'required|in:local,regional,nacional',
             'proy_duracion'        => 'required|in:lte3meses,3a6meses,gt6meses',
             'proy_fecha_inicio'    => 'required|date',
-            'proy_fecha_fin'       => 'required|date|after_or_equal:proy_fecha_inicio',
+            'proy_fecha_fin'       => ['required', 'date', 'after_or_equal:proy_fecha_inicio', function ($attribute, $value, $fail) {
+                if ($value < $this->fechaMinimaAtestado()) {
+                    $fail($this->msgAntiguedad());
+                }
+            }],
             'proy_archivo'         => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
             'proy_archivo_desc'    => 'nullable|string|max:255',
         ], [
@@ -540,7 +562,11 @@ new class extends Component {
         $this->validate([
             'inv_tipo'              => 'required|in:proyecto,publicacion,red,patente',
             'inv_titulo'            => ['required', 'string', 'max:255', 'regex:' . self::REGEX_ALFANUMERICO],
-            'inv_fecha'             => 'required|date',
+            'inv_fecha'             => ['required', 'date', function ($attribute, $value, $fail) {
+                if ($value < $this->fechaMinimaAtestado()) {
+                    $fail($this->msgAntiguedad());
+                }
+            }],
             'inv_financiamiento'    => 'required_if:inv_tipo,proyecto',
             'inv_participacion'     => 'required_if:inv_tipo,proyecto',
             'inv_duracion_proyecto' => 'required_if:inv_tipo,proyecto',
@@ -646,7 +672,11 @@ new class extends Component {
             'seg_tipo'        => 'required|in:grado_adicional,curso,coordinacion_comision,idioma',
             'seg_descripcion' => ['required', 'string', 'max:255', 'regex:' . self::REGEX_ALFANUMERICO],
             'seg_horas'       => 'required_if:seg_tipo,curso|nullable|integer|min:20|max:60',
-            'seg_fecha'       => 'required|date',
+            'seg_fecha'       => ['required', 'date', function ($attribute, $value, $fail) {
+                if ($value < $this->fechaMinimaAtestado()) {
+                    $fail($this->msgAntiguedad());
+                }
+            }],
             'seg_archivo'     => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
             'seg_archivo_desc'=> 'nullable|string|max:255',
         ], [
