@@ -26,22 +26,24 @@ class CredencialCapacitacion extends Model
     }
 
     /**
-     * Calcula el puntaje individual según reglamento:
-     * - diplomado/maestría docencia: 8.0 pts
-     * - curso >40 hrs:
-     *     41–80 h  → 1.0 | 81–120 h → 1.5 | 121–200 h → 2.0 | 201–300 h → 2.5 | >300 h → 3.0
+     * Calcula el puntaje individual según el manual UES (Art. 40):
+     * - Diplomado en Docencia Universitaria: 8.0 pts
+     * - Maestría en Docencia Universitaria: 8.0 pts
+     * - Curso (≥40 hrs):
+     *     40–59 h → 1.0 | 60–79 h → 1.5 | 80–99 h → 2.0 | 100–119 h → 2.5 | ≥120 h → 3.0
      */
     public static function calcularPuntaje(string $tipo, ?int $horas): float
     {
-        if ($tipo === 'diplomado_maestria') return 8.0;
+        if ($tipo === 'diplomado') return 8.0;
+        if ($tipo === 'maestria') return 8.0;
 
-        if ($horas === null || $horas <= 40) return 0.0;
+        if ($horas === null || $horas < 40) return 0.0;
 
         return match (true) {
-            $horas <= 80  => 1.0,
-            $horas <= 120 => 1.5,
-            $horas <= 200 => 2.0,
-            $horas <= 300 => 2.5,
+            $horas <= 59  => 1.0,
+            $horas <= 79  => 1.5,
+            $horas <= 99  => 2.0,
+            $horas <= 119 => 2.5,
             default       => 3.0,
         };
     }
@@ -61,7 +63,7 @@ class CredencialCapacitacion extends Model
             ->get();
 
         // Diplomado/maestría docencia (se suma directamente, sin límite)
-        $diplomados = $registros->where('tipo', 'diplomado_maestria')
+        $diplomados = $registros->whereIn('tipo', ['diplomado', 'maestria'])
             ->sum('puntaje');
 
         // Cursos: máximo 3, ordenados de mayor a menor puntaje

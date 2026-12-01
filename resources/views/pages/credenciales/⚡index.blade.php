@@ -244,10 +244,10 @@ new class extends Component {
     public function guardarCapacitacion()
     {
         $this->validate([
-            'cap_tipo'         => 'required|in:curso,diplomado_maestria',
+            'cap_tipo'         => 'required|in:curso,diplomado,maestria',
             'cap_nombre'       => ['required', 'string', 'max:255', 'regex:' . self::REGEX_ALFANUMERICO],
             'cap_institucion'  => ['nullable', 'string', 'max:255', 'regex:' . self::REGEX_ALFANUMERICO],
-            'cap_horas'        => 'required_if:cap_tipo,curso|nullable|integer|min:1',
+            'cap_horas'        => 'required_if:cap_tipo,curso|nullable|integer|min:40',
             'cap_fecha_inicio' => 'required|date',
             'cap_fecha_fin'    => ['required', 'date', 'after_or_equal:cap_fecha_inicio', function ($attribute, $value, $fail) {
                 if ($value < $this->fechaMinimaAtestado()) {

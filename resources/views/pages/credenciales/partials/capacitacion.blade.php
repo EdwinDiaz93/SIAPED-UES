@@ -11,8 +11,9 @@
             <div>
                 <label class="text-sm font-semibold">Tipo</label>
                 <select wire:model.live="cap_tipo" class="w-full mt-1 p-2 border rounded-lg border-ues text-sm">
-                    <option value="curso">Curso (>40 hrs)</option>
-                    <option value="diplomado_maestria">Diplomado / Maestría en Docencia</option>
+                    <option value="curso">Curso (≥40 hrs)</option>
+                    <option value="diplomado">Diplomado en Docencia Universitaria</option>
+                    <option value="maestria">Maestría en Docencia Universitaria</option>
                 </select>
             </div>
 
@@ -30,7 +31,7 @@
             @if ($cap_tipo === 'curso')
             <div>
                 <label class="text-sm font-semibold">Horas</label>
-                <input type="number" wire:model="cap_horas" min="41" class="w-full mt-1 p-2 border rounded-lg border-ues text-sm">
+                <input type="number" wire:model="cap_horas" min="40" class="w-full mt-1 p-2 border rounded-lg border-ues text-sm">
                 @error('cap_horas') <span class="text-red-500 text-xs">{{ $message }}</span> @enderror
             </div>
             @endif
@@ -87,7 +88,7 @@
                     @forelse ($this->capacitaciones as $r)
                         <tr class="hover:bg-surface-alt/50">
                             <td class="p-3">{{ $r->nombre }}<br><span class="text-xs text-gray-400">{{ $r->institucion }}</span></td>
-                            <td class="p-3 text-center text-xs">{{ $r->tipo === 'curso' ? 'Curso' : 'Diplomado/Mtr.' }}</td>
+                            <td class="p-3 text-center text-xs">{{ match ($r->tipo) { 'curso' => 'Curso', 'diplomado' => 'Diplomado', 'maestria' => 'Maestría', default => ucfirst($r->tipo) } }}</td>
                             <td class="p-3 text-center">{{ $r->horas ?? '—' }}</td>
                             <td class="p-3 text-center">{{ $r->fecha_fin->format('m/Y') }}</td>
                             <td class="p-3 text-center font-bold text-ues">{{ number_format($r->puntaje, 2) }}</td>
