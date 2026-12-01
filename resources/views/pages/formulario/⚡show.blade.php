@@ -17,6 +17,9 @@ new class extends Component {
     #[Url]
     public ?string $periodoId = null;
 
+    #[Url]
+    public ?int $anioSeleccionado = null;
+
     public ?array $resultado      = null;
     public ?int   $guardadoId    = null;
     public bool   $generado      = false;
@@ -29,12 +32,31 @@ new class extends Component {
         if (auth()->user()->hasRole('docente')) {
             $this->docenteId = auth()->id();
         }
+
+        // Evita que el <select> muestre "Consolidado Total" visualmente mientras
+        // el valor real (sin tocar aún) sigue siendo null (modo legado).
+        if ($this->periodoId === null) {
+            $this->periodoId = 'total';
+        }
     }
 
     public function generar()
     {
         if ($this->periodoId === 'total') {
             $this->resultado = PuntajeEscalafonarioCalculator::calcularTotal($this->docenteId);
+        } elseif ($this->periodoId === 'anual') {
+            if (!$this->anioSeleccionado) {
+                $this->dispatch('notify', type: 'error', message: 'Selecciona un año.');
+                return;
+            }
+
+            $this->resultado = PuntajeEscalafonarioCalculator::calcularPorAnio($this->docenteId, $this->anioSeleccionado);
+
+            if ($this->resultado === null) {
+                $this->dispatch('notify', type: 'error', message: 'Ese año aún no tiene ambos ciclos (I y II) cerrados.');
+                $this->generado = false;
+                return;
+            }
         } elseif (is_numeric($this->periodoId)) {
             $this->resultado = PuntajeEscalafonarioCalculator::calcular($this->docenteId, (int) $this->periodoId);
         } else {
@@ -122,6 +144,11 @@ new class extends Component {
     {
         $this->redirectRoute('manage.evaluaciones');
     }
+
+    public function aniosConsolidables()
+    {
+        return PuntajeEscalafonarioCalculator::aniosConsolidablesDisponibles(10);
+    }
 };
 ?>
 
@@ -146,15 +173,29 @@ new class extends Component {
     <div class="flex flex-wrap gap-4 items-end mb-6 p-4 bg-surface-alt dark:bg-surface-dark-alt rounded-xl print:hidden">
         <div>
             <label class="text-sm font-semibold block mb-1">Periodo</label>
-            <select wire:model="periodoId"
+            <select wire:model.live="periodoId"
                 class="border border-outline rounded-lg px-3 py-2 text-sm dark:bg-surface-dark-alt dark:border-outline-dark min-w-56">
-                <option value="">⊕ Consolidado anual (promedio Ciclo I + II)</option>
                 <option value="total">★ Consolidado Total (todos los años cerrados)</option>
+                <option value="anual">📅 Consolidado Anual (elige el año)</option>
                 @foreach (\App\Models\PeriodoEvaluacion::orderBy('anio','desc')->orderBy('ciclo')->get() as $p)
-                    <option value="{{ $p->id }}">Ciclo {{ $p->ciclo }} - {{ $p->anio }}</option>
+                    <option value="{{ $p->id }}">Ciclo específico: {{ $p->ciclo }} - {{ $p->anio }}</option>
                 @endforeach
             </select>
         </div>
+
+        @if ($periodoId === 'anual')
+            <div>
+                <label class="text-sm font-semibold block mb-1">Año</label>
+                <select wire:model="anioSeleccionado"
+                    class="border border-outline rounded-lg px-3 py-2 text-sm dark:bg-surface-dark-alt dark:border-outline-dark min-w-40">
+                    @forelse ($this->aniosConsolidables() as $anio)
+                        <option value="{{ $anio }}">{{ $anio }}</option>
+                    @empty
+                        <option value="">— Ninguno disponible —</option>
+                    @endforelse
+                </select>
+            </div>
+        @endif
 
         <button wire:click="generar"
             class="flex items-center gap-2 px-5 py-2 bg-ues text-white rounded-lg cursor-pointer font-medium hover:opacity-90">
@@ -206,6 +247,15 @@ new class extends Component {
         @elseif ($periodoId === 'total')
             <div class="mb-4 px-4 py-2 bg-yellow-50 border border-yellow-200 rounded-lg text-sm text-yellow-800 print:hidden">
                 No se encontraron años con ambos ciclos (I y II) cerrados.
+            </div>
+        @elseif ($periodoId === 'anual' && !empty($r['anio']))
+            <div class="mb-4 flex items-center gap-2 px-4 py-2 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-800 print:hidden">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-4 flex-shrink-0">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="m11.25 11.25.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z" />
+                </svg>
+                <span>
+                    <strong>Consolidado Anual {{ $r['anio'] }}</strong> — Ciclo I y II de ese año, ambos cerrados.
+                </span>
             </div>
         @endif
 
